@@ -102,6 +102,13 @@ With step size $h = \frac{1}{N}$:
 
 ## 4. Training and Evaluation Methodology
 ### 4.1 Datasets and Stochastic Posterior Caching
+
+The datasets used for training were AFHQv2 (15,803 images) and FFHQ (70,000 images) at 256x256 with no held-out split. Horizontal-flip augmentation was applied to images and both original and flipped images were pre-encoded into unscaled FP16 
+(mean, std) CPU caches so the VAE encoder did not have to be run every training step. On every training step, the original or flipped 256 x 256 image is picked at random and a fresh latent is sampled in FP32 with a scaling factor applied once in order for the model to train on the full VAE posterior rather than deterministic means.
+
+$$x_1 = 0.18215 \cdot (\mu + \sigma \odot \epsilon), \qquad \epsilon \sim \mathcal{N}(0, I)$$
+
+
 ### 4.2 Optimization, Adaptive EMA, and Compute
 | Setting | Value |
 | :--- | :--- |
@@ -114,7 +121,11 @@ With step size $h = \frac{1}{N}$:
 | **Training seed** | `1` |
 | **Selected checkpoints** | AFHQv2: 100k steps; FFHQ: 300k steps |
 
+Rather than holding EMA decay fixed from step 1, it climbs toward 0.9999 early in training so initial random weights do not heavily bias the moving average. All reported evaluations and generated samples use EMA weights instead of raw training weights.
+
 ### 4.3 Evaluation Protocol and Methodological Notes
+
+A total of 50,000 generated samples using EMA weights and 100-step Euler ODE solver were used to compute the FID, KID, Precision and Recall metrics. Checkpoint sweeps and matched-NFE solver ablations were evaluated on 5000 samples. Note that matching seeds won't yield identical images across two runs, as the checkpoint sweeps use global PyTorch RNG while solver ablations reuse the same starting noise across solvers via a separate RNG.
 
 ## 5. Installation, Repository Structure, and Usage
 
