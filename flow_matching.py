@@ -1,8 +1,13 @@
+"""Linear probability path and target velocity sampling for flow matching."""
 import torch
-import torch.nn as nn
 
 def sample_path(x0, x1, t=None):
     """
+    Constructs a linear probability path from t = 0 to t = 1 using straight-line interpolation, x_t = (1 - t) * x_0 + t * x_1, and 
+    creates velocity training targets, u_t = x_1 - x_0.
+
+    When t is None, defaults to U(0, 1).
+
     Args:
         x0: Source samples, shape (B, C, H, W)
         x1: Target samples, shape (B, C, H, W)
@@ -13,7 +18,7 @@ def sample_path(x0, x1, t=None):
         xt: intermediate samples, (B, C, H, W)
         ut: target velocities, (B, C, H, W)
     """
-    # Sample t if not provide
+    # Sample t if not provided.
     if t is None:
         t = torch.rand(x0.shape[0], device=x0.device, dtype=x0.dtype) # size (B, )
 

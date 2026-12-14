@@ -56,7 +56,7 @@ Both plots track FID-5k across training. AFHQv2 reaches its lowest FID at 100k s
 
 *Full table: [`assets/table_solver_ablation.csv`](assets/table_solver_ablation.csv)*
 
-To compare solvers fairly, both plots match **NFE** (number of forward passes through the U-Net) on 5,000 generated samples: Euler takes 1 pass per step, Heun takes 2, and RK4 takes 4. In just 5 steps (20 NFE), RK4 lands within ~3% of 100-step Euler while using 80% fewer network passes. Higher-order solvers are not strictly better, as on AFHQv2, Heun peaks at 12 NFE and Euler slightly outperforms both Heun and RK4 at 100 NFE.
+To compare solvers fairly, both plots match **NFE** (number of forward passes through the U-Net) on 5,000 generated samples: Euler takes 1 pass per step, Heun takes 2, and RK4 takes 4. In just 5 steps (20 NFE), RK4 lands within ~3% of 100-step Euler while using 80% fewer network passes. Higher-order solvers are not strictly better, as on AFHQv2, Heun has its worst FID at 12 NFE and Euler slightly outperforms both Heun and RK4 at 100 NFE.
 
 <details>
 <summary><strong>2.4 Supplementary Diagnostics (VAE Reconstruction, Matched Precision/Recall, Nearest-Neighbor Check)</strong></summary>
@@ -162,10 +162,14 @@ A total of 50,000 generated samples using EMA weights and the 100-step Euler ODE
 ### 5.1 Repository Structure
 
 ```text
-flow-matching/
+FlowMatching/
 ├── models/
+│   ├── __init__.py
 │   ├── unet.py            # 347.8M-parameter latent U-Net
+│   ├── vae.py             # Frozen Stable Diffusion VAE wrapper
 │   └── pixel_unet.py      # Historical 86.2M CIFAR-10 pixel-space U-Net
+├── config.py              # Training and inference configuration dataclasses
+├── flow_matching.py       # Linear probability path and target velocity
 ├── prepare_latents.py     # Python API for building FP16 VAE posterior caches
 ├── data.py                # Dataset loading and stochastic posterior resampling
 ├── train_latent.py        # Latent-space Flow Matching training CLI
@@ -174,8 +178,11 @@ flow-matching/
 ├── sample.py              # Historical pixel-space sampling script (CIFAR-10)
 ├── evaluation.py          # Historical pixel-space evaluation script (CIFAR-10)
 ├── overfit.py             # Historical pixel-space overfitting script (CIFAR-10)
-├── tests/                 # 26 unit and integration tests across 8 files
-└── assets/                # Figures, sample grids, GIFs, and result CSVs
+├── tests/                 # 25 unit and integration tests across 8 files
+├── assets/                # Figures, sample grids, GIFs, and result CSVs
+├── requirements.txt       # Runtime dependencies
+├── requirements-dev.txt   # Runtime + test dependencies
+└── LICENSE                # MIT License
 ```
 
 The pixel-space CIFAR-10 files (`models/pixel_unet.py`, `train.py`, `sample.py`, `evaluation.py`, `overfit.py`) are kept from earlier work, though this README covers only the latent-space pipeline.
@@ -185,12 +192,12 @@ The pixel-space CIFAR-10 files (`models/pixel_unet.py`, `train.py`, `sample.py`,
 Clone the repository and install PyTorch (matching your CUDA, Apple Silicon MPS, or CPU setup from [pytorch.org](https://pytorch.org/get-started/locally/)) along with the project dependencies:
 
 ```bash
-git clone [https://github.com/alexandergigliottipetruska/flow-matching.git](https://github.com/alexandergigliottipetruska/flow-matching.git)
-cd flow-matching
+git clone https://github.com/alexandergigliottipetruska/FlowMatching.git
+cd FlowMatching
 pip install -r requirements.txt
 ```
 
-To run the test suite, install the dev dependencies instead (`pip install -r requirements-dev.txt`). Experiments were trained and evaluated with Python 3.12, PyTorch 2.7.1 (`cu126`), `diffusers` 0.43.0, and `safetensors` 0.8.0.
+Requires Python 3.10+. To run the test suite, install the dev dependencies instead (`pip install -r requirements-dev.txt`). Experiments were trained and evaluated with Python 3.12, PyTorch 2.7.1 (`cu126`), `diffusers` 0.43.0, and `safetensors` 0.8.0.
 
 The frozen VAE (`stabilityai/sd-vae-ft-ema`) downloads automatically from Hugging Face on first use.
 
@@ -200,8 +207,8 @@ Inference-only FP32 EMA weights are hosted on Hugging Face at [`MiracleInvoker33
 
 | Dataset | Checkpoint | Size | Download | SHA-256 |
 | :--- | :---: | :---: | :--- | :--- |
-| **AFHQv2** | 100k EMA | 1.39 GB | [`afhqv2_100k_ema_fp32.pt`](https://huggingface.co/MiracleInvoker3331/FlowMatching/resolve/main/afhqv2_100k_ema_fp32.pt) | `140b7963126b11340583731fd603cc3d8022f757303925b59bcfd179eae95293` |
-| **FFHQ** | 300k EMA | 1.39 GB | [`ffhq_300k_ema_fp32.pt`](https://huggingface.co/MiracleInvoker3331/FlowMatching/resolve/main/ffhq_300k_ema_fp32.pt) | `7550e0202842de56534104ad3c021c1ce7d1f7cf3b4a040a23e225bfbe4f04cd` |
+| **AFHQv2** | 100k EMA | 1.39 GB | [`afhqv2_100k_ema_fp32.pt`](https://huggingface.co/MiracleInvoker3331/FlowMatching/resolve/main/afhqv2/afhqv2_100k_ema_fp32.pt) | `140b7963126b11340583731fd603cc3d8022f757303925b59bcfd179eae95293` |
+| **FFHQ** | 300k EMA | 1.39 GB | [`ffhq_300k_ema_fp32.pt`](https://huggingface.co/MiracleInvoker3331/FlowMatching/resolve/main/FFHQ/ffhq_300k_ema_fp32.pt) | `7550e0202842de56534104ad3c021c1ce7d1f7cf3b4a040a23e225bfbe4f04cd` |
 
 Checkpoints are for non-commercial research use only, following the AFHQv2 and FFHQ dataset licenses.
 
@@ -219,7 +226,6 @@ python latent_sample.py \
   --batch-size 16 \
   --seed 1 \
   --output-dir outputs/afhqv2_samples
-
 ```
 
 **Fast 5-step RK4 (20 forward passes):**
@@ -244,7 +250,12 @@ Before training, pre-encode the dataset (images and horizontal flips) into an FP
 
 ```python
 from torch.utils.data import DataLoader
+from data import ImageDataset
+from models.vae import VAE
 from prepare_latents import build_posterior_cache
+
+dataset = ImageDataset("path/to/images")  # recursively loads *.png, yields [3, 256, 256] tensors in [-1, 1]
+vae = VAE()
 
 # DataLoader must use drop_last=False to encode every image
 dataloader = DataLoader(dataset, batch_size=64, shuffle=False, drop_last=False)
@@ -271,15 +282,15 @@ Training uses AdamW and automatically enables `bfloat16` autocast on CUDA. Check
 
 ## 6. Testing and Verification
 
-The repository includes 26 tests across 8 files in `tests/` (`26 passed, 0 failed, 0 skipped`). Run the suite from the repository root with:
+The repository includes 25 tests across 8 files in `tests/` (`25 passed, 0 failed, 0 skipped`). Run the suite from the repository root with:
 
 ```bash
-pytest
+python -m pytest
 ```
 
 The published test suite covers:
 - **Flow Matching & Sampling (5 tests):** probability path construction, velocity targets, and Euler sampling (`test_flow_matching.py`, `test_inference.py`).
-- **Model Components (16 tests):** residual blocks, spatial self-attention, output shapes, and gradient flow (`test_resnet_block.py`, `test_spatial_attention_block.py`, `test_unet.py`, `test_scaled_unet.py`).
+- **Model Components (15 tests):** residual blocks, spatial self-attention, output shapes, and gradient flow (`test_resnet_block.py`, `test_spatial_attention_block.py`, `test_unet.py`, `test_scaled_unet.py`).
 - **Training & VAE (5 tests):** optimization, checkpoint persistence, overfitting sanity checks, and pretrained VAE posterior extraction (`test_training_loop.py`, `test_vae.py`).
 
 *Note: `test_vae.py` downloads `stabilityai/sd-vae-ft-ema` from Hugging Face on first run (and requires `pytest` from the dev dependencies).*

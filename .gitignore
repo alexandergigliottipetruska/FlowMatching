@@ -1,0 +1,15 @@
+# Datasets
+data/
+datasets/
+
+# Generated images and checkpoints
+outputs/samples/
+outputs/
+
+# Python caches
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# macOS
+.DS_Store

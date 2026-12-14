@@ -1,6 +1,7 @@
+"""Historical pixel-space evaluation script for CIFAR-10."""
 from cleanfid import fid
 from sample import inverse_transform, euler_sampler
-from models.unet import UNet
+from models.pixel_unet import UNet
 import torch
 from torchvision.utils import make_grid, save_image
 

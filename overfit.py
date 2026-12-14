@@ -1,8 +1,9 @@
+"""Historical pixel-space overfitting script for CIFAR-10."""
 import argparse
 import matplotlib.pyplot as plt
 import torch
 from data import dataset_builder, dataloader_builder
-from models.unet import UNet
+from models.pixel_unet import UNet
 from flow_matching import sample_path
 from config import TrainingConfig
 from torch import nn, optim

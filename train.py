@@ -1,12 +1,13 @@
+"""Historical pixel-space Flow Matching training script for CIFAR-10."""
 import argparse
 import matplotlib.pyplot as plt
 import torch
 from data import dataset_builder, dataloader_builder
-from models.unet import UNet
+from models.pixel_unet import UNet
 from flow_matching import sample_path
 from config import TrainingConfig
 from torch import nn, optim
-
+from pathlib import Path
 # Create parse object
 parser = argparse.ArgumentParser()
 
@@ -92,7 +93,7 @@ def save_checkpoint(model, ema_model, scheduler, optimizer, global_steps):
         "optimizer": optimizer.state_dict(),
         "steps": global_steps,
     
-    }, f"{config.output_dir}/research_unet_checkpoint.pt")
+    }, f"{config.output_dir}/checkpoint_{global_steps}.pt")
 
 # Training loop and checkpointing
 for epoch in range(config.epochs):

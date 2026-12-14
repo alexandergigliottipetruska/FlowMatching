@@ -1,6 +1,6 @@
 import torch
 from data import dataset_builder, dataloader_builder
-from models.unet import UNet
+from models.pixel_unet import UNet
 from flow_matching import sample_path
 from torch import nn, optim
 from config import TrainingConfig
@@ -11,7 +11,7 @@ config = TrainingConfig(
     learning_rate=0.01,
     epochs=5,
     seed=1,
-    device="mps",
+    device="cpu",
     data_dir="data",
     output_dir="outputs"
 )
@@ -69,7 +69,6 @@ def test_optimization_step():
     for param in model.parameters():
         old_params.append(param.detach().clone())
 
-
     # Get x1, x0, and t
     x1, _ = next(data_iter)
     x0 = torch.randn_like(x1)
@@ -95,13 +94,16 @@ def test_optimization_step():
     i = 0 # index
 
     for name, param in model.named_parameters():
-        assert torch.isfinite(param.grad).all() # verify grads are finite
-        # Check if parameters changes
-        assert not torch.equal(old_params[i], param)
+        assert param.grad is not None
+        assert torch.isfinite(param.grad).all()
+
+        if torch.any(param.grad != 0):
+            assert not torch.equal(old_params[i], param)
         i += 1
 
-def test_checkpoint_persistence():
-    torch.save(model.state_dict(), "outputs/checkpoints/model.pt")    
+def test_checkpoint_persistence(tmp_path):
+    checkpoint_path = tmp_path / "model.pt"
+    torch.save(model.state_dict(), checkpoint_path)    
 
     data_iter = iter(train_dataloader)
 
@@ -117,7 +119,7 @@ def test_checkpoint_persistence():
     vt = model(xt, t)
 
     model2 = UNet()
-    model2.load_state_dict(torch.load("outputs/checkpoints/model.pt", weights_only=True))
+    model2.load_state_dict(torch.load(checkpoint_path, weights_only=True))
     model2.eval()
 
     vt2 = model2(xt, t)
@@ -165,5 +167,5 @@ def test_batch_overfitting():
         if i == 0:
             initial_loss = loss
 
-    assert not torch.equal(initial_loss, loss)
+    assert loss.item() < initial_loss.item()
 

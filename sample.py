@@ -1,9 +1,9 @@
-# Implement ODE sampler (Euler Integration) for Inference
+"""Historical pixel-space Flow Matching sampling script for CIFAR-10."""
 import torch
 import argparse
 from torchvision.transforms import v2
 from torchvision import transforms
-from models.unet import UNet
+from models.pixel_unet import UNet
 from torchvision.utils import make_grid, save_image
 from config import InferenceConfig
 from PIL import Image
