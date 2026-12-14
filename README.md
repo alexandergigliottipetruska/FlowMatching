@@ -1,8 +1,10 @@
 # Latent Flow Matching
-## 1. Overview
-This repository is an independent PyTorch implementation of unconditional latent-space Flow Matching for 256×256 image generation on AFHQv2 and FFHQ. It trains a 347.8M-parameter U-Net in the latent space of a frozen Stable Diffusion VAE and supports Euler, Heun, and RK4 sampling at inference. With 100-step Euler sampling, the models reach an FID-50k of 4.88 on AFHQv2 and 5.52 on FFHQ; in solver ablations, RK4 gets close to the same quality in just 5 steps (20 forward passes).
-An earlier CIFAR-10 pixel-space implementation (models/pixel_unet.py) is also kept in the repo, though this README focuses on the latent models.
 
+## 1. Overview
+
+This repository is an independent PyTorch implementation of unconditional latent-space Flow Matching for 256×256 image generation on AFHQv2 and FFHQ. It trains a 347.8M-parameter U-Net in the latent space of a frozen Stable Diffusion VAE and supports Euler, Heun, and RK4 sampling at inference. With 100-step Euler sampling, the models reach an FID-50k of 4.88 on AFHQv2 and 5.52 on FFHQ; in solver ablations, RK4 gets close to the same quality in just 5 steps (20 forward passes).
+
+An earlier CIFAR-10 pixel-space implementation (`models/pixel_unet.py`) is also kept in the repo, though this README focuses on the latent models.
 
 | AFHQv2 (100k checkpoint) | FFHQ (300k checkpoint) |
 | :---: | :---: |
@@ -11,7 +13,9 @@ An earlier CIFAR-10 pixel-space implementation (models/pixel_unet.py) is also ke
 *100-step generation from Gaussian noise to 256×256 images.*
 
 ## 2. Experimental Results
+
 ### 2.1 Quantitative Results
+
 | Dataset | Checkpoint | Resolution | FID ↓ | KID (×1000) ↓ | Precision ↑ | Recall ↑ |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **AFHQv2** | 100k | 256×256 | 4.88 | 1.37 ± 0.24 | 0.659 | 0.493 |
@@ -20,22 +24,24 @@ An earlier CIFAR-10 pixel-space implementation (models/pixel_unet.py) is also ke
 All metrics were computed from 50,000 generated images using EMA weights and 100-step Euler sampling. FID is measured against each dataset's own reference statistics (evaluated against Clean-FID's external reference statistics, FFHQ scores 6.16).
 
 ### 2.2 Qualitative Samples
-**AFHQv2 (Curated 4x4)**
+
+**AFHQv2 (Curated 4×4)**
 ![AFHQv2 curated samples](assets/afhqv2_curated.png)
 
 *16 curated samples selected from a pool of 256 (100k checkpoint).*
 
-
-**AFHQv2 (Uncurated 8x8)**
+**AFHQv2 (Uncurated 8×8)**
 ![AFHQv2 uncurated samples](assets/afhqv2_uncurated.png)
 
-*64 consecutive uncurated seeds (0-63), 100k EMA checkpoints, 100-step Euler.*
+*64 consecutive uncurated seeds (0–63), 100k EMA checkpoint, 100-step Euler.*
 
 **FFHQ (Uncurated 8×8)**
 ![FFHQ uncurated samples](assets/ffhq_uncurated.png)
+
 *64 consecutive uncurated seeds (0–63), 300k EMA checkpoint, 100-step Euler.*
 
-### 2.3 Checkpoint Convergence and Matched-NFE Solver ablation
+### 2.3 Checkpoint Convergence and Matched-NFE Solver Ablation
+
 | AFHQv2 Convergence | FFHQ Convergence |
 | :---: | :---: |
 | ![AFHQv2 convergence](assets/afhqv2_convergence.png) | ![FFHQ convergence](assets/ffhq_convergence.png) |
@@ -52,8 +58,6 @@ Both plots track FID-5k across training. AFHQv2 reaches its lowest FID at 100k s
 
 To compare solvers fairly, both plots match **NFE** (number of forward passes through the U-Net) on 5,000 generated samples: Euler takes 1 pass per step, Heun takes 2, and RK4 takes 4. In just 5 steps (20 NFE), RK4 lands within ~3% of 100-step Euler while using 80% fewer network passes. Higher-order solvers are not strictly better, as on AFHQv2, Heun peaks at 12 NFE and Euler slightly outperforms both Heun and RK4 at 100 NFE.
 
-### 2.4 Supplementary Diagnostics (collapsible)
-
 <details>
 <summary><strong>2.4 Supplementary Diagnostics (VAE Reconstruction, Matched Precision/Recall, Nearest-Neighbor Check)</strong></summary>
 
@@ -69,9 +73,27 @@ VAE reconstruction FID shows how much image quality the frozen VAE preserves on 
 </details>
 
 ## 3. Architecture and Formulation
+
 ### 3.1 Flow Matching Objective and Latent Representation
 
+Both training and inference run in the latent space of a frozen `stabilityai/sd-vae-ft-ema` encoder/decoder, which maps `[B, 3, 256, 256]` RGB images to `[B, 4, 32, 32]` latents. Before entering the U-Net, latents are scaled by a factor of $0.18215$, and prior to decoding, they are divided by $0.18215$.
+
+Given source noise $x_0 \sim \mathcal{N}(0, I)$ and a scaled data latent $x_1$, the linear probability path and target velocity for $t \in [0, 1]$ are:
+
+$$x_t = (1 - t)x_0 + t x_1, \qquad u_t = x_1 - x_0$$
+
+The velocity network $v_\theta(x_t, t)$ is trained by MSE regression:
+
+$$\mathcal{L}(\theta) = \mathbb{E}_{t, x_0, x_1} \left[ \lVert v_\theta(x_t, t) - (x_1 - x_0) \rVert_2^2 \right]$$
+
+Inference randomly samples Gaussian noise $x_0 \sim \mathcal{N}(0, I)$ and integrates the learned ODE
+
+$$\frac{dx}{dt} = v_\theta(x, t)$$
+
+from $t = 0$ to $t = 1$. The final output $x_1$ is then divided by $0.18215$ and decoded into RGB.
+
 ### 3.2 Latent U-Net Velocity Network
+
 | Stage | Resolution | Blocks | Channels | Attention Heads (64-dim/head) |
 | :--- | :---: | :--- | :---: | :---: |
 | **Encoder 0** | 32×32 | ResBlock ×2 → AvgPool | 256 | None |
@@ -86,12 +108,19 @@ VAE reconstruction FID shows how much image quality the frozen VAE preserves on 
 
 *Total parameters: **347.8M** across `[B, 4, 32, 32]` inputs/outputs (16 self-attention blocks total; none at 32×32).*
 
+Spatial self-attention uses 64-dim attention heads (scaled by $1/\sqrt{64}$), a fused `1x1` QKV projection, and zero-initialized `1x1` output projections so each attention block begins as an identity map.
+
+Normalization and sampling consist of GroupNorm with 8 groups inside the ResBlocks and 32 groups before attention and the final convolution layer. `2x2` average pooling is applied to downsample, and `2x` nearest-neighbor interpolation is used for upsampling. Dropout is set to 0.
+
+Timestep conditioning is obtained via a 256-dimensional sinusoidal embedding of $t \cdot 1000$ passed through a 2-layer `Linear -> SiLU -> Linear` MLP with a hidden dimension of 1024. Afterwards, it is injected into each ResBlock after its second GroupNorm through a scale-and-shift operation, $h \cdot (1 + \gamma) + \beta$.
+
 ### 3.3 Numerical ODE Solvers
+
 With step size $h = \frac{1}{N}$:
 
-- **Euler:** $x_{t+h} = x_t + h\,v_\theta(x_t, t)$
-- **Heun:** $k_1 = v_\theta(x_t, t),\; k_2 = v_\theta(x_t + h k_1, t + h),\; x_{t+h} = x_t + \frac{h}{2}(k_1 + k_2)$
-- **RK4:** $k_1 = v_\theta(x_t, t),\; k_2 = v_\theta(x_t + \frac{h}{2}k_1, t + \frac{h}{2}),\; k_3 = v_\theta(x_t + \frac{h}{2}k_2, t + \frac{h}{2}),\; k_4 = v_\theta(x_t + h k_3, t + h),\; x_{t+h} = x_t + \frac{h}{6}(k_1 + 2k_2 + 2k_3 + k_4)$
+- **Euler:** $x_{t+h} = x_t + h v_\theta(x_t, t)$
+- **Heun:** $k_1 = v_\theta(x_t, t), \quad k_2 = v_\theta(x_t + h k_1, t + h), \quad x_{t+h} = x_t + \frac{h}{2}(k_1 + k_2)$
+- **RK4:** $k_1 = v_\theta(x_t, t), \quad k_2 = v_\theta(x_t + \frac{h}{2}k_1, t + \frac{h}{2}), \quad k_3 = v_\theta(x_t + \frac{h}{2}k_2, t + \frac{h}{2}), \quad k_4 = v_\theta(x_t + h k_3, t + h), \quad x_{t+h} = x_t + \frac{h}{6}(k_1 + 2k_2 + 2k_3 + k_4)$
 
 | Solver | NFE / Step | Theoretical Order | Verified FP64 Order |
 | :--- | :---: | :---: | :---: |
@@ -99,21 +128,22 @@ With step size $h = \frac{1}{N}$:
 | **Heun** | 2 | 2 | 1.97 |
 | **RK4** | 4 | 4 | 3.96 |
 
+Because RK4 reduces integration error at $O(h^4)$ instead of Euler's $O(h)$, 5 RK4 steps (20 NFE) nearly match 100-step Euler in Section 2.3. At 100 NFE, integration error is already small relative to the learned model's own error, so all three solvers converge to similar FID.
 
 ## 4. Training and Evaluation Methodology
+
 ### 4.1 Datasets and Stochastic Posterior Caching
 
-The datasets used for training were AFHQv2 (15,803 images) and FFHQ (70,000 images) at 256x256 with no held-out split. Horizontal-flip augmentation was applied to images and both original and flipped images were pre-encoded into unscaled FP16 
-(mean, std) CPU caches so the VAE encoder did not have to be run every training step. On every training step, the original or flipped 256 x 256 image is picked at random and a fresh latent is sampled in FP32 with a scaling factor applied once in order for the model to train on the full VAE posterior rather than deterministic means.
+The datasets used for training were AFHQv2 (15,803 images) and FFHQ (70,000 images) at 256×256 with no held-out split. Horizontal-flip augmentation was applied to images and both original and flipped images were pre-encoded into unscaled FP16 `(mean, std)` CPU caches so the VAE encoder did not have to be run every training step. On every training step, either the original or flipped cached posterior is picked at random and a fresh latent is sampled in FP32 with the scaling factor applied once in order for the model to train on the full VAE posterior rather than deterministic means:
 
 $$x_1 = 0.18215 \cdot (\mu + \sigma \odot \epsilon), \qquad \epsilon \sim \mathcal{N}(0, I)$$
 
+### 4.2 Optimization and Adaptive EMA
 
-### 4.2 Optimization, Adaptive EMA, and Compute
 | Setting | Value |
 | :--- | :--- |
 | **Batch size** | 64 |
-| **Optimizer** | AdamW ($\beta_1 = 0.9,\; \beta_2 = 0.999,\; \epsilon = 10^{-8}$) |
+| **Optimizer** | AdamW ($\beta_1 = 0.9, \beta_2 = 0.999, \epsilon = 10^{-8}$) |
 | **Learning rate** | `5e-5` (5,000-step warmup) |
 | **Weight decay / Grad clip** | `0.0` / `1.0` |
 | **Precision** | `bfloat16` autocast (CUDA) |
@@ -121,11 +151,11 @@ $$x_1 = 0.18215 \cdot (\mu + \sigma \odot \epsilon), \qquad \epsilon \sim \mathc
 | **Training seed** | `1` |
 | **Selected checkpoints** | AFHQv2: 100k steps; FFHQ: 300k steps |
 
-Rather than holding EMA decay fixed from step 1, it climbs toward 0.9999 early in training so initial random weights do not heavily bias the moving average. All reported evaluations and generated samples use EMA weights instead of raw training weights.
+Rather than holding EMA decay fixed from step 1, it climbs toward `0.9999` early in training so initial random weights do not heavily bias the moving average. All reported evaluations and generated samples use EMA weights instead of raw training weights.
 
 ### 4.3 Evaluation Protocol and Methodological Notes
 
-A total of 50,000 generated samples using EMA weights and 100-step Euler ODE solver were used to compute the FID, KID, Precision and Recall metrics. Checkpoint sweeps and matched-NFE solver ablations were evaluated on 5000 samples. Note that matching seeds won't yield identical images across two runs, as the checkpoint sweeps use global PyTorch RNG while solver ablations reuse the same starting noise across solvers via a separate RNG.
+A total of 50,000 generated samples using EMA weights and the 100-step Euler ODE solver were used to compute the FID, KID, Precision, and Recall metrics. Checkpoint sweeps and matched-NFE solver ablations were evaluated on 5,000 samples. Note that matching seeds won't yield identical images across the two studies, as the checkpoint sweeps use the global PyTorch RNG while solver ablations reuse the same starting noise across solvers via a separate RNG.
 
 ## 5. Installation, Repository Structure, and Usage
 
@@ -160,16 +190,18 @@ cd flow-matching
 pip install -r requirements.txt
 ```
 
-To run the test suite, also install `pytest` (or `requirements-dev.txt`). Experiments were trained and evaluated with Python 3.12, PyTorch 2.7.1 (`cu126`), `diffusers` 0.43.0, and `safetensors` 0.8.0.
+To run the test suite, install the dev dependencies instead (`pip install -r requirements-dev.txt`). Experiments were trained and evaluated with Python 3.12, PyTorch 2.7.1 (`cu126`), `diffusers` 0.43.0, and `safetensors` 0.8.0.
 
 The frozen VAE (`stabilityai/sd-vae-ft-ema`) downloads automatically from Hugging Face on first use.
 
 **Release Checkpoints**
 
+Inference-only FP32 EMA weights are hosted on Hugging Face at [`MiracleInvoker3331/FlowMatching`](https://huggingface.co/MiracleInvoker3331/FlowMatching):
+
 | Dataset | Checkpoint | Size | Download | SHA-256 |
-| :--- | :---: | :---: | :---: | :--- |
-| **AFHQv2** | 100k EMA | ~1.39 GB | `[TBD]` | `[TBD]` |
-| **FFHQ** | 300k EMA | ~1.39 GB | `[TBD]` | `[TBD]` |
+| :--- | :---: | :---: | :--- | :--- |
+| **AFHQv2** | 100k EMA | 1.39 GB | [`afhqv2_100k_ema_fp32.pt`](https://huggingface.co/MiracleInvoker3331/FlowMatching/resolve/main/afhqv2_100k_ema_fp32.pt) | `140b7963126b11340583731fd603cc3d8022f757303925b59bcfd179eae95293` |
+| **FFHQ** | 300k EMA | 1.39 GB | [`ffhq_300k_ema_fp32.pt`](https://huggingface.co/MiracleInvoker3331/FlowMatching/resolve/main/ffhq_300k_ema_fp32.pt) | `7550e0202842de56534104ad3c021c1ce7d1f7cf3b4a040a23e225bfbe4f04cd` |
 
 Checkpoints are for non-commercial research use only, following the AFHQv2 and FFHQ dataset licenses.
 
@@ -180,19 +212,20 @@ Generate a sample grid using `latent_sample.py`. Outputs are saved as `imagegene
 **100-step Euler (matches main evaluation settings):**
 ```bash
 python latent_sample.py \
-  --checkpoint-path path/to/afhqv2_100k_ema.pt \
+  --checkpoint-path path/to/afhqv2_100k_ema_fp32.pt \
   --device cuda \
   --solver euler \
   --num-steps 100 \
   --batch-size 16 \
   --seed 1 \
   --output-dir outputs/afhqv2_samples
+
 ```
 
 **Fast 5-step RK4 (20 forward passes):**
 ```bash
 python latent_sample.py \
-  --checkpoint-path path/to/ffhq_300k_ema.pt \
+  --checkpoint-path path/to/ffhq_300k_ema_fp32.pt \
   --device cuda \
   --solver rk4 \
   --num-steps 5 \
@@ -264,7 +297,6 @@ Separate from the published `pytest` suite, the latent pipeline was also verifie
 - **Solver trade-offs:** While RK4 performs strongly at low evaluation budgets, higher-order solvers do not win everywhere, and fewer forward passes do not guarantee a proportional wall-clock speedup.
 - **Public evaluation scope:** The cluster scripts used for the 50k evaluations are not part of this repository; `evaluation.py` is from the older CIFAR-10 pixel-space code.
 
-
 ## 8. References and Licensing
 
 ### References
@@ -295,4 +327,3 @@ This project is an independent implementation of established generative modeling
 - **Datasets:** **AFHQv2** is distributed by NAVER Corp. under **CC BY-NC 4.0** (non-commercial use with attribution), and **FFHQ** is distributed by NVIDIA under **CC BY-NC-SA 4.0** (non-commercial, share-alike; individual source photos retain their original Flickr licenses). Neither dataset is included in this repository.
 - **Trained Checkpoints and Visual Assets:** Model weights and generated samples trained on AFHQv2 and FFHQ are intended for **non-commercial research use only** and remain subject to the upstream license terms of their respective datasets (including share-alike terms for FFHQ derivatives).
 - **Third-Party Libraries:** Evaluation and runtime dependencies (including PyTorch, `diffusers`, and `clean-fid`, MIT License) remain subject to their respective licenses.
-
